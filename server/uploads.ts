@@ -14,20 +14,27 @@ const IMAGE_TYPES: Record<string, string> = {
   "image/avif": ".avif",
 };
 
-/** Finds the Vercel Blob token, whatever prefix the Vercel integration gave it. */
-function findBlobToken(): string | null {
-  const env = process.env;
-  if (env.BLOB_READ_WRITE_TOKEN) return env.BLOB_READ_WRITE_TOKEN;
-  for (const [key, value] of Object.entries(env)) {
-    if (key.endsWith("_READ_WRITE_TOKEN") && value?.startsWith("vercel_blob_rw_")) return value;
-  }
+/**
+ * Finds how to reach Vercel Blob, whatever prefix the Vercel integration gave the variables.
+ * Newer stores give a store id and Vercel signs requests in automatically (OIDC);
+ * older ones, or the "add a read-write token" option, give a token.
+ */
+function findBlobAuth(): { token: string } | { storeId: string } | null {
+  const env = Object.entries(process.env);
+  const token =
+    process.env.BLOB_READ_WRITE_TOKEN ||
+    env.find(([key, value]) => key.endsWith("_READ_WRITE_TOKEN") && value?.startsWith("vercel_blob_rw_"))?.[1];
+  if (token) return { token };
+  const storeId =
+    process.env.BLOB_STORE_ID || env.find(([key, value]) => key.endsWith("_STORE_ID") && value?.startsWith("store_"))?.[1];
+  if (storeId) return { storeId };
   return null;
 }
 
-const blobToken = findBlobToken();
+const blobAuth = findBlobAuth();
 const onVercel = Boolean(process.env.VERCEL);
 /** Photos go to Vercel Blob when it is connected, otherwise to the data folder on disk. */
-export const uploadsOnDisk = !blobToken && !onVercel;
+export const uploadsOnDisk = !blobAuth && !onVercel;
 
 /** Vercel refuses request bodies over 4.5 MB, so keep uploads under that there. */
 const MAX_MB = onVercel ? 4 : 20;
@@ -58,7 +65,7 @@ export const UPLOAD_TOO_LARGE = `That image is too large (${MAX_MB} MB max).`;
 /** Stores an uploaded image for good and returns the address to show it from. */
 export async function keepUpload(file: Express.Multer.File): Promise<string> {
   if (uploadsOnDisk) return `/uploads/${file.filename}`;
-  if (!blobToken) {
+  if (!blobAuth) {
     throw new HttpError(
       503,
       "Photo uploads need Vercel Blob. In Vercel, open this project's Storage tab, create a Blob store with public access, connect it, then redeploy.",
@@ -68,18 +75,21 @@ export async function keepUpload(file: Express.Multer.File): Promise<string> {
     const blob = await put(`kma/${fileName(file.mimetype)}`, file.buffer, {
       access: "public",
       contentType: file.mimetype,
-      token: blobToken,
+      ...blobAuth,
     });
     return blob.url;
   } catch (err) {
     console.error("Vercel Blob upload failed:", err);
     const text = err instanceof Error ? err.message : "";
-    throw new HttpError(
-      502,
-      /private/i.test(text)
-        ? "Your Vercel Blob store is private, so photos in it can't be shown on the website. Create a Blob store with public access and connect it instead."
-        : "The photo could not be stored. Please try again.",
-    );
+    let message = "The photo could not be stored. Please try again.";
+    if (/private/i.test(text)) {
+      message =
+        "Your Vercel Blob store is private, so photos in it can't be shown on the website. Create a Blob store with public access and connect it instead.";
+    } else if (/credentials|oidc|token/i.test(text)) {
+      message =
+        "The website couldn't sign in to Vercel Blob. In Vercel, check the Blob store is connected to this project, then redeploy.";
+    }
+    throw new HttpError(502, message);
   }
 }
 
@@ -90,8 +100,8 @@ export async function removeUpload(src: string | null | undefined): Promise<void
     if (src.startsWith("/uploads/")) {
       const file = path.join(UPLOAD_DIR, path.basename(src));
       await fs.promises.rm(file, { force: true });
-    } else if (blobToken && /^https:\/\/[^/]+\.blob\.vercel-storage\.com\//.test(src)) {
-      await del(src, { token: blobToken });
+    } else if (blobAuth && /^https:\/\/[^/]+\.blob\.vercel-storage\.com\//.test(src)) {
+      await del(src, blobAuth);
     }
   } catch (err) {
     console.error("Could not delete an old upload:", err);

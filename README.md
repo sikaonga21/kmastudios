@@ -46,8 +46,8 @@ Vercel can't keep files, so connect two free storage services once:
 2. **Create Database → Upstash → Upstash for Redis**, then connect it to the project.
    This stores bookings, categories, settings and the admin password.
    (It must be Upstash: the app talks to it over Upstash's REST API.)
-3. **Create Database → Blob**, choose **public** access, then connect it to the project.
-   This stores the photos and logo you upload.
+3. **Create → Blob**, choose **public** access (this can't be changed later), then connect it to the project.
+   This stores the photos and logo you upload. No token is needed: the default connection works.
 4. Optional but recommended: in **Settings → Environment Variables**, add `ADMIN_PASSWORD` with your own password.
    It is used when the database is first set up; otherwise the password starts as `kmastudios`. You can change it later in Admin > Settings either way.
 5. Go to **Deployments** and **Redeploy** the latest deployment, so it picks up the new settings.
