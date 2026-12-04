@@ -227,6 +227,7 @@ function validateBooking(input: Body): Omit<BookingInput, "website"> {
 const bookingLimiter = createLimiter(10, 60 * 60 * 1000);
 
 app.post("/api/bookings", async (req, res) => {
+  if (!store.writable) throw new HttpError(503, STORAGE_NOT_CONNECTED);
   const input = body(req);
   // Bots fill the hidden "website" field. Pretend it worked and store nothing.
   if (str(input.website, 200)) {
