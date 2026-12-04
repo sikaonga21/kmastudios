@@ -36,7 +36,7 @@ export function setSignedOutHandler(handler: () => void) {
   onSignedOut = handler;
 }
 
-async function request<T>(method: string, url: string, payload?: unknown): Promise<T> {
+async function request<T>(method: string, url: string, payload?: unknown, attempt = 1): Promise<T> {
   const headers: Record<string, string> = {};
   const token = session.get();
   if (token && url.startsWith("/api/admin")) headers.Authorization = `Bearer ${token}`;
@@ -56,14 +56,26 @@ async function request<T>(method: string, url: string, payload?: unknown): Promi
 
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) {
+    // Two changes landed at the same moment and ours was not saved: send it again.
+    if (res.status === 409 && data.retry && attempt < 5) {
+      await new Promise((resolve) => setTimeout(resolve, 150 * attempt + Math.random() * 200));
+      return request<T>(method, url, payload, attempt + 1);
+    }
     if (res.status === 401 && url.startsWith("/api/admin") && url !== "/api/admin/login") {
       session.clear();
       onSignedOut();
     }
-    const message = typeof data.error === "string" ? data.error : `Request failed (${res.status}).`;
-    throw new ApiError(res.status, message, data);
+    throw new ApiError(res.status, errorMessage(res.status, data), data);
   }
   return data as T;
+}
+
+function errorMessage(status: number, data: Record<string, unknown>): string {
+  if (typeof data.error === "string") return data.error;
+  if (status === 413) return "That image is too large to upload. Try a smaller one.";
+  if (status === 404) return "The website's server isn't answering. Please try again later.";
+  if (status >= 500) return "The website's server had a problem. Please try again in a moment.";
+  return `Request failed (${status}).`;
 }
 
 export const api = {

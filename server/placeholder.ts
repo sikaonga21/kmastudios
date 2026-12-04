@@ -1,4 +1,4 @@
-import { DEFAULT_CATEGORIES } from "./seed";
+import { DEFAULT_CATEGORIES } from "./seed.js";
 
 function hash(text: string): number {
   let h = 2166136261;

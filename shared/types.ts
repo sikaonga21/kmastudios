@@ -1,5 +1,5 @@
 // Types shared by the website (src/) and the API server (server/).
-import type { CategoryIcon } from "./icons";
+import type { CategoryIcon } from "./icons.js";
 
 export interface Category {
   id: string;

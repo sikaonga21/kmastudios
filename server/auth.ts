@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import type { RequestHandler } from "express";
-import { db, hashPassword, save } from "./db";
+import { db, hashPassword, save } from "./db.js";
 
 const SESSION_MS = 1000 * 60 * 60 * 24 * 14; // 14 days
 
@@ -68,6 +68,11 @@ export function createLimiter(max: number, windowMs: number) {
       }
       entry.count += 1;
       return entry.count > max;
+    },
+    /** Takes back one hit, for a request that failed through no fault of the visitor. */
+    refund(key: string) {
+      const entry = hits.get(key);
+      if (entry && entry.count > 0) entry.count -= 1;
     },
     reset(key: string) {
       hits.delete(key);

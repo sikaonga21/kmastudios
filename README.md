@@ -1,7 +1,8 @@
 # KMA Studios website
 
 Portfolio, booking and admin website for **KMA Studios** (Zambia · available for travel).
-Built with React + TypeScript (Vite) and a small Node/Express server that stores data in a JSON file.
+Built with React + TypeScript (Vite) and a small Node/Express API.
+On Vercel the data lives in Upstash Redis and photos in Vercel Blob; on your own computer or server it is a JSON file and a folder.
 
 ## What it does
 
@@ -36,9 +37,27 @@ Upload your photos in Admin > Categories & photos, then press **Remove all sampl
 **Admin password:** `kmastudios` until you change it (Admin > Settings > Admin password).
 To start with a different password, copy `.env.example` to `.env` and set `ADMIN_PASSWORD` before the first run.
 
-## Put it online
+## Put it online with Vercel
 
-The site needs a host that runs Node.js and keeps files between restarts (bookings and photos live in the `data` folder).
+Vercel builds the website and runs the API from `api/index.ts` (see `vercel.json`).
+Vercel can't keep files, so connect two free storage services once:
+
+1. In the Vercel dashboard, open the project and go to **Storage**.
+2. **Create Database → Upstash → Upstash for Redis**, then connect it to the project.
+   This stores bookings, categories, settings and the admin password.
+   (It must be Upstash: the app talks to it over Upstash's REST API.)
+3. **Create Database → Blob**, choose **public** access, then connect it to the project.
+   This stores the photos and logo you upload.
+4. Optional but recommended: in **Settings → Environment Variables**, add `ADMIN_PASSWORD` with your own password.
+   It is used when the database is first set up; otherwise the password starts as `kmastudios`. You can change it later in Admin > Settings either way.
+5. Go to **Deployments** and **Redeploy** the latest deployment, so it picks up the new settings.
+
+Until step 2 is done the site still shows the sample gallery, but bookings and the admin panel say the database isn't connected.
+Uploads are limited to 4 MB on Vercel; the admin panel shrinks large photos before uploading, so this rarely matters.
+
+## Put it online on your own server
+
+You can also run everything on any host that runs Node.js and keeps files between restarts (bookings and photos then live in the `data` folder).
 Good options: a small VPS, Railway with a volume, or Render with a persistent disk.
 
 ```
@@ -54,7 +73,10 @@ Set `TRUST_PROXY=1` when the host puts a proxy in front of the site, and point `
 ## Project layout
 
 ```
+api/           Vercel entry point for the API
 server/        API: bookings, availability, categories, photos, settings, admin login
+  db.ts        Storage: Upstash Redis on Vercel, data/db.json elsewhere
+  uploads.ts   Photo storage: Vercel Blob on Vercel, data/uploads elsewhere
 shared/        Types used by both the website and the server
 src/           React website
   pages/       Home feed, Explore, Book, Pay, Contact

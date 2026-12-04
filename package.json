@@ -16,6 +16,7 @@
     "node": ">=20"
   },
   "dependencies": {
+    "@vercel/blob": "^2.9.0",
     "express": "^5.3.0",
     "lucide-react": "^1.87.0",
     "multer": "^2.5.0",

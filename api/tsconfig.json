@@ -1,0 +1,9 @@
+{
+  // Vercel compiles the API with this file (type checking itself runs in `npm run typecheck`).
+  // "types" is empty because Vercel compiles from a temporary folder where none can be found.
+  "extends": "../tsconfig.server.json",
+  "compilerOptions": {
+    "types": []
+  },
+  "include": ["."]
+}

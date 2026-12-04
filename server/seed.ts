@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
-import type { Category, Photo, StudioSettings } from "../shared/types";
-import type { CategoryIcon } from "../shared/icons";
+import type { Category, Photo, StudioSettings } from "../shared/types.js";
+import type { CategoryIcon } from "../shared/icons.js";
 
 interface CategorySeed {
   slug: string;
