@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, Navigate, NavLink, Route, Routes } from "react-router";
-import { CalendarDays, ExternalLink, Images, Inbox, Lock, LogOut, Settings } from "lucide-react";
+import { CalendarDays, ExternalLink, Images, Inbox, Lock, LogOut, MessageCircle, Settings } from "lucide-react";
 import type { AdminSession, Booking, SiteData } from "../../shared/types";
 import { useSiteState } from "../context/SiteData";
 import { Logo } from "../components/Logo";
@@ -10,6 +10,7 @@ import { AdminContext, errorText, type AdminState } from "./context";
 import { BookingsTab } from "./BookingsTab";
 import { CalendarTab } from "./CalendarTab";
 import { CategoriesTab } from "./CategoriesTab";
+import { CommentsTab } from "./CommentsTab";
 import { SettingsTab } from "./SettingsTab";
 
 export function AdminApp() {
@@ -178,6 +179,9 @@ function AdminShell({ onSignOut }: { onSignOut: () => void }) {
             <NavLink to="/admin/categories">
               <Images size={20} /> Categories & photos
             </NavLink>
+            <NavLink to="/admin/comments">
+              <MessageCircle size={20} /> Likes & comments
+            </NavLink>
             <NavLink to="/admin/settings">
               <Settings size={20} /> Settings
             </NavLink>
@@ -206,6 +210,7 @@ function AdminShell({ onSignOut }: { onSignOut: () => void }) {
             <Route index element={<BookingsTab />} />
             <Route path="calendar" element={<CalendarTab />} />
             <Route path="categories" element={<CategoriesTab />} />
+            <Route path="comments" element={<CommentsTab />} />
             <Route path="settings" element={<SettingsTab />} />
             <Route path="*" element={<Navigate to="/admin" replace />} />
           </Routes>

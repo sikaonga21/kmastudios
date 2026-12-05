@@ -75,8 +75,11 @@ export function ShuffleDeck({ photos }: { photos: Photo[] }) {
     <div
       className="welcome-collage"
       aria-hidden="true"
-      onMouseEnter={() => (paused.current = true)}
-      onMouseLeave={() => (paused.current = false)}
+      // Only a real mouse pauses it: on phones a tap counts as "entering" and nothing ever "leaves".
+      onPointerEnter={(e) => {
+        if (e.pointerType === "mouse") paused.current = true;
+      }}
+      onPointerLeave={() => (paused.current = false)}
     >
       {cards.map((card) => {
         const photo = photos[card.photo % count];

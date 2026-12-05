@@ -3,7 +3,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { RequestHandler } from "express";
-import type { BlockedDate, Booking, Category, Photo, StudioSettings } from "../shared/types.js";
+import type { BlockedDate, Booking, Category, Photo, PhotoComment, StudioSettings } from "../shared/types.js";
 import { guessIcon, isCategoryIcon } from "../shared/icons.js";
 import { HttpError, STORAGE_NOT_CONNECTED } from "./errors.js";
 import { createDefaultSettings, createSeedCategoriesAndPhotos, DEFAULT_CATEGORIES } from "./seed.js";
@@ -25,7 +25,15 @@ export interface Database {
   photos: Photo[];
   bookings: Booking[];
   blockedDates: BlockedDate[];
+  /** For each photo id, the hashed ids of the browsers that liked it. */
+  likes: Record<string, string[]>;
+  comments: StoredComment[];
   auth: AuthState;
+}
+
+export interface StoredComment extends PhotoComment {
+  /** Hashed id of the browser that wrote it. Never sent back to anyone. */
+  visitor: string;
 }
 
 export const DATA_DIR = path.resolve(process.env.DATA_DIR ?? path.join(process.cwd(), "data"));
@@ -57,6 +65,8 @@ function createDatabase(): Database {
     photos,
     bookings: [],
     blockedDates: [],
+    likes: {},
+    comments: [],
     auth: createAuth(),
   };
 }
@@ -72,6 +82,8 @@ function upgrade(stored: Partial<Database>): { doc: Database; changed: boolean }
     photos: stored.photos ?? seed!.photos,
     bookings: stored.bookings ?? [],
     blockedDates: stored.blockedDates ?? [],
+    likes: stored.likes ?? {},
+    comments: stored.comments ?? [],
     auth: stored.auth ?? createAuth(),
   };
   let changed = !stored.auth || Boolean(seed);

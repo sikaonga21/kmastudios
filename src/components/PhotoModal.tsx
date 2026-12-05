@@ -1,31 +1,37 @@
 import { useCallback, useEffect, useMemo } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { ChevronLeft, ChevronRight, Link as LinkIcon, Phone, Share2, X } from "lucide-react";
+import type { Photo } from "../../shared/types";
 import { useSite } from "../context/SiteData";
 import { useToast } from "../context/Toast";
 import { copyText, shareOrCopy, telLink, whatsappLink } from "../lib/links";
 import { Masonry } from "./Masonry";
 import { Monogram } from "./Logo";
 import { photoUrl } from "./PhotoCard";
+import { Comments, SocialButtons, usePhotoSocial } from "./PhotoSocial";
 import { WhatsAppIcon } from "./WhatsAppIcon";
 
 /** Full-size view of one photo, opened with ?photo=<id> so it can be shared. */
 export function PhotoModal() {
+  const { photos } = useSite();
+  const [params] = useSearchParams();
+  const id = params.get("photo");
+  const photo = id ? photos.find((p) => p.id === id) : undefined;
+  return photo ? <PhotoViewer photo={photo} /> : null;
+}
+
+function PhotoViewer({ photo }: { photo: Photo }) {
   const { photos, settings, categoryById } = useSite();
   const [params, setParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
   const toast = useToast();
-  const id = params.get("photo");
-  const photo = id ? photos.find((p) => p.id === id) : undefined;
-  const category = photo ? categoryById.get(photo.categoryId) : undefined;
+  const social = usePhotoSocial(photo.id);
+  const category = categoryById.get(photo.categoryId);
 
-  const siblings = useMemo(
-    () => (photo ? photos.filter((p) => p.categoryId === photo.categoryId) : []),
-    [photos, photo],
-  );
-  const index = photo ? siblings.findIndex((p) => p.id === photo.id) : -1;
-  const related = useMemo(() => siblings.filter((p) => p.id !== photo?.id), [siblings, photo]);
+  const siblings = useMemo(() => photos.filter((p) => p.categoryId === photo.categoryId), [photos, photo]);
+  const index = siblings.findIndex((p) => p.id === photo.id);
+  const related = useMemo(() => siblings.filter((p) => p.id !== photo.id), [siblings, photo]);
 
   const close = useCallback(() => {
     if ((location.state as { modal?: boolean } | null)?.modal) {
@@ -49,8 +55,13 @@ export function PhotoModal() {
   );
 
   useEffect(() => {
-    if (!photo) return;
     const onKey = (e: KeyboardEvent) => {
+      // While typing a comment, arrows move the cursor and Escape leaves the box.
+      const typing = e.target instanceof HTMLElement && e.target.closest("input, textarea, select");
+      if (typing) {
+        if (e.key === "Escape") (e.target as HTMLElement).blur();
+        return;
+      }
       if (e.key === "Escape") close();
       if (e.key === "ArrowRight") go(1);
       if (e.key === "ArrowLeft") go(-1);
@@ -61,13 +72,11 @@ export function PhotoModal() {
       document.removeEventListener("keydown", onKey);
       document.body.classList.remove("no-scroll");
     };
-  }, [photo, close, go]);
+  }, [close, go]);
 
   useEffect(() => {
     document.querySelector(".viewer")?.scrollTo(0, 0);
-  }, [id]);
-
-  if (!photo) return null;
+  }, [photo.id]);
 
   const title = photo.title || category?.name || "Photo";
   const url = photoUrl(photo);
@@ -105,6 +114,7 @@ export function PhotoModal() {
         <div className="viewer-side">
           <div className="viewer-actions">
             <div className="viewer-icons">
+              <SocialButtons social={social} />
               <button type="button" className="icon-btn" onClick={share} aria-label="Share" title="Share">
                 <Share2 size={20} />
               </button>
@@ -157,6 +167,8 @@ export function PhotoModal() {
           {photo.sample && (
             <p className="viewer-sample">This is a sample tile. The studio's real photos will appear here.</p>
           )}
+
+          <Comments key={photo.id} photoId={photo.id} social={social} />
         </div>
       </article>
 

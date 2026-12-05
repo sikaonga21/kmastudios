@@ -1,16 +1,21 @@
 import type {
   AdminAvailability,
+  AdminEngagement,
   AdminSession,
   Booking,
   BookingInput,
   BookingStatus,
   Category,
+  CommentInput,
   PaymentStatus,
   Photo,
+  PhotoSocial,
   PublicAvailability,
+  PublicComment,
   SiteData,
   StudioSettings,
 } from "../../shared/types";
+import { visitorId } from "./visitor";
 
 const TOKEN_KEY = "kma-admin-token";
 
@@ -40,6 +45,8 @@ async function request<T>(method: string, url: string, payload?: unknown, attemp
   const headers: Record<string, string> = {};
   const token = session.get();
   if (token && url.startsWith("/api/admin")) headers.Authorization = `Bearer ${token}`;
+  // Likes and comments belong to this browser.
+  if (url.startsWith("/api/photos/")) headers["X-Visitor"] = visitorId();
   let body: BodyInit | undefined;
   if (payload instanceof FormData) body = payload;
   else if (payload !== undefined) {
@@ -84,6 +91,17 @@ export const api = {
     request<PublicAvailability>("GET", `/api/availability?from=${from}&to=${to}`),
   book: (input: BookingInput) => request<{ ref: string }>("POST", "/api/bookings", input),
 
+  photoSocial: (photoId: string) => request<PhotoSocial>("GET", `/api/photos/${encodeURIComponent(photoId)}/social`),
+  like: (photoId: string, liked: boolean) =>
+    request<{ likes: number; liked: boolean }>("PUT", `/api/photos/${encodeURIComponent(photoId)}/like`, { liked }),
+  comment: (photoId: string, input: CommentInput) =>
+    request<PublicComment>("POST", `/api/photos/${encodeURIComponent(photoId)}/comments`, input),
+  deleteComment: (photoId: string, commentId: string) =>
+    request<{ ok: true }>(
+      "DELETE",
+      `/api/photos/${encodeURIComponent(photoId)}/comments/${encodeURIComponent(commentId)}`,
+    ),
+
   admin: {
     login: (password: string) => request<{ token: string }>("POST", "/api/admin/login", { password }),
     me: () => request<AdminSession>("GET", "/api/admin/me"),
@@ -121,6 +139,9 @@ export const api = {
       request<Photo>("PATCH", `/api/admin/photos/${id}`, patch),
     deletePhoto: (id: string) => request<{ ok: true }>("DELETE", `/api/admin/photos/${id}`),
     removeSamples: () => request<{ removed: number }>("POST", "/api/admin/photos/remove-samples"),
+
+    engagement: () => request<AdminEngagement>("GET", "/api/admin/engagement"),
+    deleteComment: (id: string) => request<{ ok: true }>("DELETE", `/api/admin/comments/${encodeURIComponent(id)}`),
 
     bookings: () => request<Booking[]>("GET", "/api/admin/bookings"),
     updateBooking: (id: string, patch: { status?: BookingStatus; payment?: PaymentStatus; force?: boolean }) =>

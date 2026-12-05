@@ -3,7 +3,7 @@ import multer from "multer";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { db, reenterDatabase, save, store, UPLOAD_DIR, withDatabase } from "./db.js";
+import { db, reenterDatabase, save, store, UPLOAD_DIR, withDatabase, type StoredComment } from "./db.js";
 import { createLimiter, issueToken, requireAdmin, setPassword, verifyPassword } from "./auth.js";
 import { HttpError, STORAGE_NOT_CONNECTED } from "./errors.js";
 import { keepUpload, removeUpload, upload, UPLOAD_TOO_LARGE, uploadsOnDisk } from "./uploads.js";
@@ -14,6 +14,7 @@ import { guessIcon, isCategoryIcon } from "../shared/icons.js";
 import type {
   AdminAvailability,
   AdminDay,
+  AdminEngagement,
   AdminSession,
   Booking,
   BookingInput,
@@ -23,7 +24,10 @@ import type {
   PaymentMethod,
   PaymentStatus,
   Photo,
+  PhotoComment,
+  PhotoSocial,
   PublicAvailability,
+  PublicComment,
   SiteData,
 } from "../shared/types.js";
 
@@ -115,6 +119,20 @@ function findBooking(id: string): Booking {
   const booking = db.bookings.find((b) => b.id === id);
   if (!booking) throw new HttpError(404, "That booking no longer exists.");
   return booking;
+}
+
+/** A photo visitors can see, meaning its category isn't hidden. */
+function findPublicPhoto(id: string): Photo {
+  const photo = db.photos.find((p) => p.id === id);
+  if (!photo || !db.categories.some((c) => c.id === photo.categoryId && c.visible))
+    throw new HttpError(404, "That photo is no longer on the site.");
+  return photo;
+}
+
+/** Drops the likes and comments of photos that were deleted. */
+function forgetPhotos(ids: Set<string>) {
+  for (const id of ids) delete db.likes[id];
+  db.comments = db.comments.filter((c) => !ids.has(c.photoId));
 }
 
 const REF_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -259,6 +277,131 @@ app.post("/api/bookings", async (req, res) => {
     throw err;
   }
   res.status(201).json({ ref: booking.ref });
+});
+
+/* ---------------------------------------------------- likes and comments */
+
+const COMMENTS_PER_PHOTO = 300;
+
+/**
+ * Each browser makes up a random id and sends it as X-Visitor. Only a short hash
+ * of it is stored, so the saved data can't be used to act as that visitor.
+ */
+function visitorKey(req: Request): string | null {
+  const raw = (req.get("x-visitor") ?? "").trim();
+  if (!/^[A-Za-z0-9-]{16,64}$/.test(raw)) return null;
+  return crypto.createHash("sha256").update(raw).digest("base64url").slice(0, 16);
+}
+
+function requireVisitor(req: Request): string {
+  const key = visitorKey(req);
+  if (!key) throw new HttpError(400, "Please reload the page and try again.");
+  return key;
+}
+
+function withoutVisitor({ visitor: _visitor, ...comment }: StoredComment): PhotoComment {
+  return comment;
+}
+
+function publicComment(comment: StoredComment, visitor: string | null): PublicComment {
+  return { ...withoutVisitor(comment), mine: visitor !== null && comment.visitor === visitor };
+}
+
+app.get("/api/photos/:id/social", (req, res) => {
+  const photo = findPublicPhoto(req.params.id);
+  const visitor = visitorKey(req);
+  const likes = db.likes[photo.id] ?? [];
+  const out: PhotoSocial = {
+    likes: likes.length,
+    liked: visitor !== null && likes.includes(visitor),
+    comments: db.comments.filter((c) => c.photoId === photo.id).map((c) => publicComment(c, visitor)),
+  };
+  res.json(out);
+});
+
+const likeLimiter = createLimiter(300, 10 * 60 * 1000);
+
+/** Sets whether this visitor likes the photo. Sending the same value twice changes nothing. */
+app.put("/api/photos/:id/like", async (req, res) => {
+  if (!store.writable) throw new HttpError(503, STORAGE_NOT_CONNECTED);
+  const photo = findPublicPhoto(req.params.id);
+  const visitor = requireVisitor(req);
+  const { liked } = body(req);
+  if (typeof liked !== "boolean") throw new HttpError(400, "Say whether you like the photo.");
+
+  const list = db.likes[photo.id] ?? [];
+  if (list.includes(visitor) !== liked) {
+    const ip = req.ip ?? "unknown";
+    if (likeLimiter.hit(ip)) throw new HttpError(429, "Slow down a little, then try again.");
+    const next = liked ? [...list, visitor] : list.filter((v) => v !== visitor);
+    if (next.length) db.likes[photo.id] = next;
+    else delete db.likes[photo.id];
+    try {
+      await save();
+    } catch (err) {
+      if (err instanceof HttpError && err.extra.retry) likeLimiter.refund(ip);
+      throw err;
+    }
+  }
+  res.json({ likes: db.likes[photo.id]?.length ?? 0, liked });
+});
+
+const commentLimiter = createLimiter(20, 10 * 60 * 1000);
+
+app.post("/api/photos/:id/comments", async (req, res) => {
+  if (!store.writable) throw new HttpError(503, STORAGE_NOT_CONNECTED);
+  const photo = findPublicPhoto(req.params.id);
+  const visitor = requireVisitor(req);
+  const input = body(req);
+  const name = str(input.name, 40);
+  const text = str(input.text, 500)
+    .replace(/\r\n?/g, "\n")
+    .replace(/\n{3,}/g, "\n\n");
+
+  const comment: StoredComment = {
+    id: newId(),
+    photoId: photo.id,
+    name,
+    text,
+    createdAt: new Date().toISOString(),
+    visitor,
+  };
+  // Bots fill the hidden "website" field. Pretend it worked and store nothing.
+  if (str(input.website, 200)) {
+    res.status(201).json(publicComment(comment, visitor));
+    return;
+  }
+
+  const ip = req.ip ?? "unknown";
+  if (commentLimiter.hit(ip)) throw new HttpError(429, "You're commenting very quickly. Please wait a few minutes.");
+  if (!name) throw new HttpError(400, "Please add your name.");
+  if (!text) throw new HttpError(400, "Write your comment first.");
+  if (/https?:\/\/|www\./i.test(text)) throw new HttpError(400, "Please leave links out of comments.");
+  if (db.comments.filter((c) => c.photoId === photo.id).length >= COMMENTS_PER_PHOTO)
+    throw new HttpError(409, "This photo can't take any more comments.");
+
+  db.comments.push(comment);
+  try {
+    await save();
+  } catch (err) {
+    // The website sends the comment again after a clash; don't count it twice.
+    if (err instanceof HttpError && err.extra.retry) commentLimiter.refund(ip);
+    throw err;
+  }
+  res.status(201).json(publicComment(comment, visitor));
+});
+
+/** Visitors can delete comments written from their own browser. */
+app.delete("/api/photos/:id/comments/:commentId", async (req, res) => {
+  if (!store.writable) throw new HttpError(503, STORAGE_NOT_CONNECTED);
+  const visitor = requireVisitor(req);
+  const comment = db.comments.find((c) => c.id === req.params.commentId && c.photoId === req.params.id);
+  if (comment) {
+    if (comment.visitor !== visitor) throw new HttpError(403, "You can only delete your own comments.");
+    db.comments = db.comments.filter((c) => c.id !== comment.id);
+    await save();
+  }
+  res.json({ ok: true });
 });
 
 /* ------------------------------------------------------------- admin routes */
@@ -431,6 +574,7 @@ app.delete("/api/admin/categories/:id", async (req, res) => {
   const photos = db.photos.filter((p) => p.categoryId === category.id);
   db.photos = db.photos.filter((p) => p.categoryId !== category.id);
   db.categories = db.categories.filter((c) => c.id !== category.id);
+  forgetPhotos(new Set(photos.map((p) => p.id)));
   await save();
   await Promise.all(photos.map((p) => removeUpload(p.src)));
   res.json({ ok: true });
@@ -469,6 +613,7 @@ app.post("/api/admin/photos/remove-samples", async (_req, res) => {
   const samples = new Set(db.photos.filter((p) => p.sample).map((p) => p.id));
   db.photos = db.photos.filter((p) => !samples.has(p.id));
   for (const c of db.categories) if (c.coverPhotoId && samples.has(c.coverPhotoId)) c.coverPhotoId = null;
+  forgetPhotos(samples);
   await save();
   res.json({ removed: samples.size });
 });
@@ -493,8 +638,22 @@ app.delete("/api/admin/photos/:id", async (req, res) => {
   const photo = findPhoto(req.params.id);
   db.photos = db.photos.filter((p) => p.id !== photo.id);
   for (const c of db.categories) if (c.coverPhotoId === photo.id) c.coverPhotoId = null;
+  forgetPhotos(new Set([photo.id]));
   await save();
   await removeUpload(photo.src);
+  res.json({ ok: true });
+});
+
+app.get("/api/admin/engagement", (_req, res) => {
+  const likes: Record<string, number> = {};
+  for (const [id, list] of Object.entries(db.likes)) if (list.length) likes[id] = list.length;
+  const out: AdminEngagement = { comments: db.comments.map(withoutVisitor).reverse(), likes };
+  res.json(out);
+});
+
+app.delete("/api/admin/comments/:id", async (req, res) => {
+  db.comments = db.comments.filter((c) => c.id !== req.params.id);
+  await save();
   res.json({ ok: true });
 });
 

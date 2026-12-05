@@ -26,6 +26,42 @@ export interface Photo {
   createdAt: string;
 }
 
+export interface PhotoComment {
+  id: string;
+  photoId: string;
+  name: string;
+  text: string;
+  createdAt: string;
+}
+
+/** A comment as the person viewing the photo sees it. */
+export interface PublicComment extends PhotoComment {
+  /** Written from this browser, so it can be deleted from here. */
+  mine: boolean;
+}
+
+/** Likes and comments under one photo, for the visitor asking. */
+export interface PhotoSocial {
+  likes: number;
+  liked: boolean;
+  /** Oldest first. */
+  comments: PublicComment[];
+}
+
+export interface CommentInput {
+  name: string;
+  text: string;
+  /** Honeypot: real people leave this empty. */
+  website?: string;
+}
+
+export interface AdminEngagement {
+  /** Newest first. */
+  comments: PhotoComment[];
+  /** Like counts by photo id, only for photos with at least one like. */
+  likes: Record<string, number>;
+}
+
 export type BookingStatus = "pending" | "confirmed" | "declined" | "cancelled";
 export type PaymentStatus = "unpaid" | "deposit" | "paid";
 

@@ -4,7 +4,7 @@ import { CalendarCheck, CircleCheck, Info, LoaderCircle, Phone } from "lucide-re
 import type { BookingInput, PublicAvailability } from "../../shared/types";
 import { useSite } from "../context/SiteData";
 import { Calendar, type DayView } from "../components/Calendar";
-import { CategorySwatch } from "../components/CategorySwatch";
+import { CategoryIconGlyph } from "../components/CategorySwatch";
 import { CopyButton, PaymentDetails } from "../components/PaymentDetails";
 import { WhatsAppIcon } from "../components/WhatsAppIcon";
 import { api, ApiError } from "../lib/api";
@@ -155,7 +155,9 @@ export function BookPage() {
                   className={`type-option${form.categoryId === c.id ? " selected" : ""}`}
                   onClick={() => set("categoryId", c.id)}
                 >
-                  <CategorySwatch category={c} size={34} />
+                  <span className="type-icon">
+                    <CategoryIconGlyph icon={c.icon} size={20} />
+                  </span>
                   {c.name}
                 </button>
               ))}
